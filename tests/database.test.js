@@ -1,0 +1,27 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+import {templates} from '../src/templates.js';
+const db=new PGlite();
+await db.exec('create role anon; create role authenticated;');
+await db.exec(await readFile(new URL('../supabase/setup.sql',import.meta.url),'utf8'));
+await db.exec('set role anon;');
+after(()=>db.close());
+const rpc=async(payload,token='')=>(await db.query('select public.wq_room($1::jsonb,$2::text) as result',[JSON.stringify(payload),token])).rows[0].result;
+const input=()=>({action:'create',name:'Test',teams:['Ember','Frost'],player:'A',team:0,tiles:templates()});
+test('public database role cannot read room storage directly',async()=>{await assert.rejects(db.query('select * from public.wq_rooms'),/permission denied/)});
+test('database independently enforces creation rules',async()=>{const p=input();p.tiles[0].points=7;await assert.rejects(rpc(p),/four/);await assert.rejects(rpc({...input(),tiles:[]}),/24/);await assert.rejects(rpc({...input(),teams:['x','X']}),/different/)});
+test('database RPC creates, joins, redacts hidden data, and authorizes sessions',async()=>{
+ const a=await rpc(input());assert.match(a.game.code,/^[A-F0-9]{8}$/);assert.equal(a.token.length,64);assert.equal(a.game.tiles[0].title,undefined);assert.equal(a.game.tiles[0].points,undefined);assert.deepEqual(a.game.members,[{name:'A',team:0}]);assert.equal(a.game.me.name,'A');
+ const code=a.game.code;await assert.rejects(rpc({action:'read',code},'wrong'),/Join/);
+ const b=await rpc({action:'join',code,player:'B',team:1});assert.equal(b.game.me.team,1);assert.equal(b.game.members.length,2);
+ const reveal=await rpc({action:'reveal',code,id:1},a.token);assert.equal(reveal.game.tiles[0].title,templates()[0].title);
+ await assert.rejects(rpc({action:'reveal',code,id:2},a.token),/Finish/);
+ await assert.rejects(rpc({action:'reveal',code,id:1},b.token),/claimed/);
+ await assert.rejects(rpc({action:'complete',code,id:1},b.token),/Only/);
+ await rpc({action:'complete',code,id:1},a.token);
+ await assert.rejects(rpc({action:'complete',code,id:1},a.token),/Only/);
+ const r=await rpc({action:'read',code},b.token);assert.equal(r.game.tiles[0].status,'done');assert.equal(JSON.stringify(r).includes(a.token),false);assert.equal(r.game.members[0].token,undefined);
+});
+test('database allows both teams to finish all 24 challenges for 80 points',async()=>{const a=await rpc(input());const code=a.game.code;const b=await rpc({action:'join',code,player:'B',team:1});for(let id=1;id<=24;id++){const token=id%2?a.token:b.token;await rpc({action:'reveal',code,id},token);await rpc({action:'complete',code,id},token)}const r=await rpc({action:'read',code},a.token);assert.equal(r.game.tiles.filter(t=>t.status==='done').length,24);assert.equal(r.game.tiles.reduce((n,t)=>n+t.points,0),80)});

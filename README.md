@@ -1,28 +1,42 @@
-# Winquest
+# Winquest — GitHub Pages edition
 
-A responsive, dark game-night challenge board for two teams. Create 24 challenges, share an eight-character room code, and compete for 80 points.
+Two teams, 24 hidden challenges, and 80 points to compete for. GitHub Pages hosts the static React + Vite website. Supabase stores shared rooms and runs multiplayer rules. No Vercel, Neon, or custom server is needed.
+
+## 1. Enable GitHub Pages
+
+Put the app files and `.github` directory at the repository root, next to `package.json`.
+
+1. Open [Pages settings](https://github.com/Nikolayy1/winchallenge/settings/pages).
+2. Under **Build and deployment → Source**, select **GitHub Actions**.
+3. Open [Actions](https://github.com/Nikolayy1/winchallenge/actions), select **Deploy to GitHub Pages**, and click **Run workflow** on `main`. Future pushes to `main` or `master` deploy automatically.
+4. After the workflow succeeds, visit **https://nikolayy1.github.io/winchallenge/**.
+
+The site and local demo work without database configuration. Shared room creation and joining require the one-time setup below. A missing backend gives a clear setup message rather than pretending a room was created.
+
+## 2. Connect multiplayer (one-time setup)
+
+1. Create a project at [Supabase](https://supabase.com/dashboard). Choose your region and database password; keep the password private.
+2. In your project's **SQL Editor**, create a query, paste the entire contents of [supabase/setup.sql](supabase/setup.sql), and run it. This creates private room storage and the `wq_room` database function. It is safe to rerun.
+3. Find your **Project URL** and **publishable key** in the project connection/API settings. A legacy **anon** key also works. **Do not use a secret key, service-role key, database password, or database connection string.** The publishable/anon key is intended for browser use; the SQL restricts access to the validated room function.
+4. In [GitHub repository Actions variables](https://github.com/Nikolayy1/winchallenge/settings/variables/actions), add these two repository variables:
+
+   | Name | Value |
+   | --- | --- |
+   | `VITE_SUPABASE_URL` | `https://YOUR_PROJECT.supabase.co` |
+   | `VITE_SUPABASE_PUBLISHABLE_KEY` | Your public publishable key, or legacy anon key |
+
+5. Run **Deploy to GitHub Pages** again from Actions. These values are included at build time, so changing variables requires rebuilding.
+6. Open the website, create a challenge, and share the invite link or code. Test joining in another browser/device to confirm both teams see each other's moves.
+
+These are public frontend configuration values. Never put privileged credentials in any `VITE_` variable. Players do not need Supabase Auth accounts: the database function issues private session credentials when they create or join a room.
 
 ## Play rules
 
-- The board is a shared pool of 24 tiles. Revealing a tile claims it exclusively for that team.
+- The 24 tiles form a shared pool. Revealing a tile claims it exclusively for that team.
 - Each team can have one active challenge. Any teammate can mark it complete, then reveal another.
-- Four tiles award 1 point, sixteen award 3, and four award 7. The creator assigns each tile's category and writes its game and completion rule before publishing.
-- The game ends when all 24 tiles are completed. Highest score wins; equal scores are a tie.
-- Completion is on the honor system. Teams cannot change after joining. The creator knows the tile contents; players receive hidden contents only after a reveal.
-
-## Host on Vercel
-
-1. Put this entire `winquest` directory in a Git repository and import it into Vercel. If importing a parent repository, set the Root Directory to the folder containing this README and package.json.
-2. Select the **Vite** framework preset. Build command: `npm run build`. Output directory: `dist`. The `api/room.js` file deploys as a Vercel Function alongside the frontend.
-3. From your Vercel project's Storage / Marketplace section, connect a **Neon Postgres** database. Ensure the connection is available under the server-only environment variable `DATABASE_URL` for your deployment environment. Never prefix this variable with `VITE_`.
-4. Deploy or redeploy after connecting storage. The API creates its `winquest_rooms` table on its first request; the database role needs table creation privileges. No manual seed is required.
-5. Open the deployed URL, click **Create a challenge**, edit all tiles, enter your name and choose a team, then create the room. Share the generated room link/code. Friends choose **Join with code**, enter their name, and choose a side. Team 1 and Team 2 follow the order of the team names entered by the creator.
-
-Vercel documentation: https://vercel.com/docs/frameworks/frontend/vite
-
-Neon integration: https://vercel.com/marketplace/neon/neon
-
-Driver documentation: https://neon.com/docs/serverless/serverless-driver
+- Exactly four tiles award 1 point, sixteen award 3, and four award 7. The creator assigns each tile's category and writes its game and completion rule before publishing.
+- All 24 completed ends the game. Highest score wins; equal scores are a tie.
+- Completion is on the honor system. Teams stay fixed after joining. The creator knows the contents they wrote, but unrevealed data is never returned to other players.
 
 ## Local development
 
@@ -31,21 +45,33 @@ Requires Node.js 22+ and npm.
 ```sh
 npm ci
 npm test
-npm run build
+npm run dev
 ```
 
-For UI-only development, `npm run dev` serves the frontend. **Explore demo** runs an isolated, in-memory board; it does not persist or connect to other devices. It includes a simulated opposing team, which does not make moves automatically. Refreshing discards demo changes.
+For multiplayer locally, copy `.env.example` to `.env.local` and fill in the same public Supabase URL and key after running the SQL setup. Restart Vite after editing environment files.
 
-For full multiplayer locally, authenticate with the Vercel CLI, link the project with `vercel link`, pull the database environment with `vercel env pull .env.local`, then run `vercel dev`. A bare Vite dev server does not run Vercel Functions.
+```sh
+npm run build
+npm run preview
+```
 
-## Implementation and limits
+Build output is `dist/`. Relative asset paths work on a GitHub Pages repository URL, root URL, or custom domain. Invite links preserve the repository path; all navigation stays on the main page so refreshing does not require an SPA fallback.
 
-- React + Vite frontend, Vercel Node Function, Neon Postgres HTTP driver.
-- Rooms refresh every three seconds. Room updates use optimistic database version checks, so simultaneous claims cannot overwrite each other. Failed races are retried against the latest state.
-- Session credentials use random 256-bit bearer tokens; only hashes are stored in the database. The browser remembers its room credential in local storage. Do not share that credential. Leaving clears this browser's saved credential; rejoining creates a new player entry.
-- Unrevealed contents and points are removed by the API, rather than merely hidden with CSS. The shared room code admits new players; use this for trusted friend groups. Room membership is capped at 100 entries. There is no account recovery, automatic room expiry, moderation, or built-in abuse rate limiting.
-- Published boards are immutable. Changes should be made in the creator before publishing; start a new room for different rules.
-- Database persistence requires the external Neon setup above. No database or live deployment is bundled with this source.
-- Fonts use Google Fonts with system fallbacks. No game assets or copyrighted music are included.
+## Persistence and limitations
 
-The tests cover scoring distribution, hidden-data redaction, exclusive claiming, one active tile per team, team authorization, repeat completion, and finishing the full board.
+- Shared rooms persist in Supabase; the website polls every three seconds. A database row lock serializes moves and prevents two teams claiming the same tile or awarding points twice.
+- Room tables deny direct access to public roles. The only public function validates membership and game rules, strips all session hashes from responses, and removes unrevealed challenge contents and points.
+- Session credentials use random UUIDs generated by Postgres. Only SHA-256 hashes are stored. This browser remembers its room credential in local storage. Do not share that credential.
+- Leaving clears the browser's saved credential. Joining again creates a new member entry. There is no account recovery, automatic expiry, moderation, or built-in abuse rate limiting. Room codes admit new members, and rooms are capped at 100 member entries. Intended for trusted friend groups.
+- Published boards are immutable. Edit the creator before publishing; create a new room for different rules.
+- Explore demo runs an isolated in-memory board with simulated teammates. The other team does not move automatically. Refresh discards demo changes; the demo never connects to other devices.
+- Earlier Vercel/Neon rooms are not migrated. Create new rooms after configuring Supabase.
+- Fonts use Google Fonts with system fallbacks. No game assets or music are included.
+
+## Verification
+
+`npm test` covers frontend game rules, invite paths, RPC requests, and database behavior. The actual SQL setup is executed in an embedded PostgreSQL engine (PGlite), including public-role permissions, membership, hidden-data redaction, scoring validation, exclusive claims, repeated completion, and finishing all 24 tiles.
+
+Live GitHub Actions and Supabase connectivity still need verification after configuring account settings.
+
+References: [Vite GitHub Pages deployment](https://vite.dev/guide/static-deploy#github-pages), [Supabase database functions](https://supabase.com/docs/guides/database/functions).
