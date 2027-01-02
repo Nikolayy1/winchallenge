@@ -48,7 +48,7 @@ function render(){
  const done=g.tiles.filter(t=>['done','skipped'].includes(t.status)).length
  const current=g.me?.team??side
  const active=g.tiles.find(t=>t.team===current&&t.status==='active')
- const message=done===24?(score[0]===score[1]?'Draw':g.teams[Number(score[1]>score[0])]+' wins!'):!game?'Two teams. 24 hidden challenges. 80 points.':g.teams[current]+' · '+(active?'Finish #'+num(active.id)+' · '+active.game:'Pick a tile')
+ const message=done===24?(score[0]===score[1]?'Draw':g.teams[Number(score[1]>score[0])]+' wins!'):!game?'Two teams. 24 hidden challenges.':g.teams[current]+' · '+(active?'Finish #'+num(active.id)+' · '+active.game:'Pick a tile')
  app.innerHTML=`<div class="row hero"><div><h1>${esc(g.name)}</h1><p>${esc(message)}</p><small id="state"></small></div>
  <div class="row">${game?online?'<button id="copy">Copy invite · '+g.code+'</button>':'<button id="switch">Switch teams</button>':'<button id="join">Join room</button>'}
  <button class="primary" id="new">+ New challenge</button></div></div>
@@ -69,9 +69,9 @@ function render(){
  document.querySelectorAll('.tile').forEach((el,i)=>el.onclick=()=>{
  if(!game)return editor()
  const t=g.tiles[i],hidden=t.status==='hidden'
- if(hidden&&active)return modal('Finish tile '+num(active.id),'<p>'+esc(active.description)+'</p>')
+ if(hidden&&active)return modal('Finish tile '+num(active.id),'<p>'+esc(active.description||active.game)+'</p>')
  const action=hidden?'reveal':t.team===current&&t.status==='active'?'complete':null
- modal(hidden?'Reveal tile '+num(t.id)+'?':t.game,hidden?'This commits '+esc(g.teams[current])+' to the challenge.':'<p>'+esc(t.description)+'</p><p>'+esc(g.teams[t.team])+' · '+(t.status==='skipped'?0:t.points)+' pts · '+t.status+'</p>',action==='reveal'?'Reveal':action?'Mark complete':'',async()=>{
+ modal(hidden?'Reveal tile '+num(t.id)+'?':t.game,hidden?'This commits '+esc(g.teams[current])+' to the challenge.' : (t.description?'<p>'+esc(t.description)+'</p>':'')+'<p>'+esc(g.teams[t.team])+' · '+(t.status==='skipped'?0:t.points)+' pts · '+t.status+'</p>',action==='reveal'?'Reveal':action?'Mark complete':'',async()=>{
  await move(g,t,action,current)
 
  })
@@ -109,22 +109,22 @@ function editor(){
  <label>Challenge name<input required maxlength="80" name="name" value="Game night"></label>
  <div class="scores">${initial.teams.map((t,i)=>`<label>Team ${i+1}<input required maxlength="30" name="team${i}" value="${t}"></label>`).join('')}</div>
  <div class="row tools"><small id="counts"></small><button class="primary">Start ${online?'room':'on this device'}</button></div>
- ${numbers.map(n=>`<div class="fields">${num(n)}<input aria-label="Game ${n}" required maxlength="60" placeholder="Game" name="g${n}"><input aria-label="Challenge ${n}" required maxlength="1500" placeholder="What counts as a win?" name="r${n}"><select aria-label="Points ${n}" name="p${n}">${[1,3,7].map(p=>`<option value="${p}" ${p===(n<=4?1:n>20?7:3)?'selected':''}>${p} pt</option>`).join('')}</select></div>`).join('')}</form>`
+ ${numbers.map(n=>`<div class="fields">${num(n)}<input aria-label="Game ${n}" required maxlength="60" placeholder="Game" name="g${n}"><input aria-label="Challenge ${n}" maxlength="1500" placeholder="Description (optional)" name="r${n}"><div class="points"><input type="number" min="0" max="2147483647" step="1" required aria-label="Points ${n}" name="p${n}" value="${n<=4?1:n>20?7:3}"><small>pts</small></div></div>`).join('')}</form>`
  $('cancel').onclick=()=>{editing=false;render()}
  const form=$('creator')
- function count(){
- const counts=[1,3,7].map(p=>[...form.querySelectorAll('select')].filter(s=>+s.value===p).length)
- $('counts').textContent=counts.map((n,i)=>n+'/'+[4,16,4][i]+' × '+[1,3,7][i]+' pt').join('   ·   ')
- return counts.join()==='4,16,4'
+ function updateTotal(){
+  const fields=[...form.querySelectorAll('input[type=number]')]
+  $('counts').textContent=fields.every(field=>field.validity.valid)
+   ? fields.reduce((sum,field)=>sum+field.valueAsNumber,0)+' total points'
+   : 'Enter whole points of 0 or more.'
  }
- form.onchange=count
- count()
+ form.oninput=updateTotal
+ updateTotal()
  form.onsubmit=e=>{
  e.preventDefault()
  const f=Object.fromEntries(new FormData(form))
- if(Object.values(f).some(v=>!v.trim())||f.team0.trim().toLowerCase()===f.team1.trim().toLowerCase())return modal('Check the names','Fill all fields and choose different team names.')
- if(!count())return modal('Check points','Use four 1-point, sixteen 3-point and four 7-point tiles.')
- draft={name:f.name,teams:[f.team0,f.team1],tiles:numbers.map(id=>({id,game:f['g'+id],title:f['g'+id],description:f['r'+id],points:+f['p'+id],status:'hidden'}))}
+ if([f.name,f.team0,f.team1,...numbers.map(n=>f["g"+n])].some(v=>!v.trim())||f.team0.trim().toLowerCase()===f.team1.trim().toLowerCase())return modal('Check the names','Fill in all names and choose different team names.')
+ draft={name:f.name,teams:[f.team0,f.team1],tiles:numbers.map(id=>({id,game:f['g'+id],title:f['g'+id],description:f['r'+id].trim(),points:+f['p'+id],status:'hidden'}))}
  if(online)return lobby(true)
  modal('Shared device',game?'Starting replaces the saved board.':'Both teams play on this device. Use Switch teams to change sides.','Start',()=>{game=draft;side=0;editing=false;localStorage.setItem('localBoard',JSON.stringify(game));scrollTo(0,0)})
  }

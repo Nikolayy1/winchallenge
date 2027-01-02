@@ -72,3 +72,6 @@ input::placeholder{color:#989eaa}
 :focus-visible{outline:2px solid #ff986e;outline-offset:3px}
 dialog{box-shadow:0 20px 70px #0008}
 header button:hover,.link:hover{color:#ff986e}
+
+.points{display:flex;align-items:center;gap:6px}
+.points input{width:100%;padding-inline:6px}

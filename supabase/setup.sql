@@ -20,7 +20,6 @@ declare
  team_num integer; idx integer; i integer;
  new_token text;
  token_hash text := encode(sha256(convert_to(coalesce(session_token,''),'UTF8')),'hex');
- easy integer := 0; medium integer := 0; hard integer := 0;
  title text; game_name text; rule text; points integer;
 begin
  if payload is null or octet_length(payload::text)>100000 then raise exception 'Invalid room request.'; end if;
@@ -42,13 +41,11 @@ begin
    title := left(trim(coalesce(t->>'title','')),120);
    game_name := left(trim(coalesce(t->>'game','')),60);
    rule := left(trim(coalesce(t->>'description','')),1500);
-   if title='' or game_name='' or rule='' then raise exception 'Give every challenge a game, title, and completion rule.'; end if;
-   if coalesce(t->>'points','') not in ('1','3','7') then raise exception 'Use 1, 3, or 7 points.'; end if;
+   if title='' or game_name='' then raise exception 'Give every challenge a game and title.'; end if;
+   if coalesce(t->>'points','') !~ '^[0-9]{1,10}$' then raise exception 'Enter whole points between 0 and 2147483647.'; end if;
    points := (t->>'points')::integer;
-   if points=1 then easy:=easy+1; elsif points=3 then medium:=medium+1; else hard:=hard+1; end if;
    tiles := tiles || jsonb_build_array(jsonb_build_object('id',i+1,'title',title,'game',game_name,'description',rule,'points',points,'status','hidden','team',null));
   end loop;
-  if easy<>4 or medium<>16 or hard<>4 then raise exception 'Use four 1-point, sixteen 3-point, and four 7-point challenges.'; end if;
   new_token:=replace(gen_random_uuid()::text || gen_random_uuid()::text,'-','');
   token_hash:=encode(sha256(convert_to(new_token,'UTF8')),'hex');
   member:=jsonb_build_object('name',player,'team',team_num,'token',token_hash);
