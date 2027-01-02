@@ -24,7 +24,7 @@ declare
  title text; game_name text; rule text; points integer;
 begin
  if payload is null or octet_length(payload::text)>100000 then raise exception 'Invalid room request.'; end if;
- if action not in ('create','join','read','reveal','complete') or action is null then raise exception 'Unknown action.'; end if;
+ if action not in ('create','join','read','reveal','complete','skip') or action is null then raise exception 'Unknown action.'; end if;
  if action in ('create','join') then
   if player='' then raise exception 'Enter your name.'; end if;
   if coalesce(payload->>'team','') not in ('0','1') then raise exception 'Choose a team.'; end if;
@@ -74,24 +74,24 @@ begin
    select value into member from jsonb_array_elements(g->'members') where value->>'token'=token_hash limit 1;
    if member is null then raise exception 'Join this room first.'; end if;
    team_num:=(member->>'team')::integer;
-   if action in ('reveal','complete') then
+   if action in ('reveal','complete','skip') then
     if coalesce(payload->>'id','') !~ '^([1-9]|1[0-9]|2[0-4])$' then raise exception 'Tile not found.'; end if;
     idx:=(payload->>'id')::integer-1;
     t:=g->'tiles'->idx;
     if action='reveal' then
      if exists(select 1 from jsonb_array_elements(g->'tiles') v where v->>'status'='active' and (v->>'team')::integer=team_num) then raise exception 'Finish your current challenge first.'; end if;
      if t->>'status'<>'hidden' then raise exception 'This tile has already been claimed.'; end if;
-     t:=t||jsonb_build_object('status','active','team',team_num);
+     t:=t||jsonb_build_object('status','active','team',team_num,'startedAt',floor(extract(epoch from clock_timestamp())*1000));
     else
      if t->>'status'<>'active' or (t->>'team')::integer is distinct from team_num then raise exception 'Only your team can complete its active challenge.'; end if;
-     t:=t||jsonb_build_object('status','done');
+     t:=t||jsonb_build_object('status',case when action='skip' then 'skipped' else 'done' end,'endedAt',floor(extract(epoch from clock_timestamp())*1000));
     end if;
     g:=jsonb_set(g,array['tiles',idx::text],t);
    end if;
   end if;
   if action<>'read' then update public.wq_rooms set data=g where code=room_code; end if;
  end if;
- select jsonb_agg(case when v->>'status'='hidden' then jsonb_build_object('id',v->'id','status','hidden','team',null) else v end order by ord)
+ select jsonb_agg(case when v->>'status'='hidden' then jsonb_build_object('id',v->'id','game',v->'game','status','hidden','team',null) else v end order by ord)
  into safe_tiles from jsonb_array_elements(g->'tiles') with ordinality as a(v,ord);
  select jsonb_agg(v-'token' order by ord) into safe_members from jsonb_array_elements(g->'members') with ordinality as a(v,ord);
  g:=g||jsonb_build_object('tiles',safe_tiles,'members',safe_members,'me',member-'token');
