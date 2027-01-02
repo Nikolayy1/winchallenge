@@ -227,6 +227,11 @@ function parseList(text,json){
   return [name.trim(),(description||'').replace(/[\r\n]+/g,' '),+points]
  })
 }
+function arrangeTiles(tiles){
+ const ranked=shuffle(tiles.slice(0,24)).sort((a,b)=>a.points-b.points)
+ return [ranked.slice(0,8),ranked.slice(8,20),ranked.slice(20),tiles.slice(24)]
+  .flatMap(shuffle).map((t,i)=>({...t,id:i+1}))
+}
 function shuffle(list){
  for(let i=list.length-1;i>0;i--){
   const j=Math.floor(Math.random()*(i+1))
@@ -269,7 +274,8 @@ function editor(){
  <label>Challenge name<input required maxlength="80" name="name" value="Game night"></label>
  <div class="scores">${initial.teams.map((t,i)=>`<label>Team ${i+1}<input required maxlength="30" name="team${i}" value="${t}"></label>`).join('')}</div>
  <div class="row tools"><small id="counts"></small><button class="primary">Start ${online?'room':'on this device'}</button></div>
- <p>Import CSV or JSON with Name, optional Description and Points. Rows after 24 become team challenges. Both boards shuffle at start. Download a template in <a href="./example.csv" download>CSV</a> or <a href="./example.json" download>JSON</a>.</p>
+ <p>Import CSV or JSON with Name, optional Description and Points. Rows after 24 become team challenges. Download a template in <a href="./example.csv" download>CSV</a> or <a href="./example.json" download>JSON</a>.</p>
+ <p>Tiles 1–8 get the lowest scores, 9–20 the middle scores and 21–24 the highest. Each group shuffles separately. Team challenges shuffle together.</p>
  <label>Import challenges<input id="regularFile" type="file" accept=".csv,.json"></label><output id="notice"></output>
  ${numbers.map(field).join('')}
  <section><h2>Team challenges</h2><label>Number of matches<select id="size">${Array.from({length:13},(_,i)=>'<option '+(i===4?'selected':'')+'>'+i+'</option>').join('')}</select></label>
@@ -292,7 +298,7 @@ function editor(){
  const ids=Array.from({length:24+Number($('size').value)},(_,i)=>i+1)
  if([f.name,f.team0,f.team1,...ids.map(n=>f["g"+n])].some(v=>!v.trim())||f.team0.trim().toLowerCase()===f.team1.trim().toLowerCase())return modal('Check the names','Fill in all names and choose different team names.')
  draft={name:f.name,teams:[f.team0,f.team1],tiles:ids.map(id=>({id,game:f['g'+id],title:f['g'+id],description:f['r'+id].trim(),points:+f['p'+id],status:'hidden'}))}
- draft.tiles=[...shuffle(draft.tiles.slice(0,24)),...shuffle(draft.tiles.slice(24))].map((t,i)=>({...t,id:i+1}))
+ draft.tiles=arrangeTiles(draft.tiles)
  if(online)return lobby(true)
  modal('Shared device',localStorage.getItem('localBoard')?'Starting replaces the saved board.':'Both teams play on this device. Use Switch teams to change sides.','Start',()=>{game=draft;side=0;editing=false;localStorage.setItem('localBoard',JSON.stringify(game));localStorage.removeItem('boardPaused');scrollTo(0,0)})
  }

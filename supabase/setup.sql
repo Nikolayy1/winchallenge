@@ -48,10 +48,17 @@ begin
    points := (t->>'points')::integer;
    tiles := tiles || jsonb_build_array(jsonb_build_object('id',i+1,'title',title,'game',game_name,'description',rule,'points',points,'status','hidden','team',null));
   end loop;
-  -- Shuffle each board independently before assigning public numbers.
+  -- Break ties randomly before shuffling each score band and the team board.
+  with ranked as (
+   select v,row_number() over(order by (ord>24),(v->>'points')::integer,random()) as rn
+   from jsonb_array_elements(tiles) with ordinality a(v,ord)
+  ), shuffled as (
+   select v,row_number() over(order by
+    case when rn<=8 then 1 when rn<=20 then 2 when rn<=24 then 3 else 4 end,
+    random()) as pos from ranked
+  )
   select jsonb_agg(v||jsonb_build_object('id',pos) order by pos) into tiles
-  from (select v,row_number() over(order by (ord>24),random()) pos
-        from jsonb_array_elements(tiles) with ordinality a(v,ord)) shuffled;
+  from shuffled;
   new_token:=replace(gen_random_uuid()::text || gen_random_uuid()::text,'-','');
   token_hash:=encode(sha256(convert_to(new_token,'UTF8')),'hex');
   member:=jsonb_build_object('name',player,'team',team_num,'token',token_hash);
