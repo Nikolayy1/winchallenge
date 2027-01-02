@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           mkdir site
-          cp index.html app.js style.css config.js example.csv example.json site/
+          cp index.html app.js style.css background.png config.js example.csv example.json site/
           sed -i -E "s/(style[.]css|app[.]js|config[.]js)/\1?v=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/g" site/index.html
           node --check app.js
           node -e "const {URL_VALUE:url,PUBLIC_KEY:key}=process.env; if(url && key) require('fs').writeFileSync('site/config.js','window.config='+JSON.stringify({url,key}))"

@@ -1,6 +1,22 @@
 :root{color-scheme:dark;--page:#101115;--panel:#1b1d23;--line:#333640}
 *{box-sizing:border-box}
-body{background:var(--page);color:#f4f4f6;font:15px Arial,sans-serif;margin:0}
+body{background:var(--page);color:#f4f4f6;font:15px Arial,sans-serif;margin:0;isolation:isolate}
+body::before{
+ content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+ --edge:max(0px,calc(50% - 530px));
+ background:
+  linear-gradient(90deg,transparent,#101115e6 var(--edge),#101115e6 calc(100% - var(--edge)),transparent),
+  url("./background.png") center / 100% auto no-repeat;
+}
+@media(max-width:1300px){
+ body::before{background:linear-gradient(#101115aa,#101115c9),url("./background.png") center top / 100% auto no-repeat}
+ header,main{width:clamp(84%,920px,92%)}
+ .history{background:#101115db;border-radius:12px;padding:12px}
+}
+@media(max-width:740px){
+ header,main{width:92%}
+ body::before{background:linear-gradient(#101115b8,#101115da),url("./background.png") center top / 100% auto repeat-y}
+}
 header,main{width:min(1060px,92%);margin:auto}
 header,.row,b,.scores,article{display:flex;align-items:center;gap:12px}
 header,.row,article{justify-content:space-between}
