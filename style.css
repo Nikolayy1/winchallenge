@@ -83,3 +83,13 @@ header button:hover,.link:hover{color:#ff986e}
 
 .points{display:flex;align-items:center;gap:6px}
 .points input{width:100%;padding-inline:6px}
+
+.fields[hidden]{display:none}
+section{margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}
+.grid .neutral{color:#d8dce6;border-style:dashed}
+.tools{z-index:2}
+input[type=file]{max-width:100%}
+#notice{color:#ffae8c}
+#undo{overflow-wrap:anywhere;max-width:100%;margin-top:12px}
+
+a{color:#8cbaff}

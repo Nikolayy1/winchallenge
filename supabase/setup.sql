@@ -20,10 +20,11 @@ declare
  team_num integer; idx integer; i integer;
  new_token text;
  token_hash text := encode(sha256(convert_to(coalesce(session_token,''),'UTF8')),'hex');
+ stamp bigint; duel integer; total integer; winner integer;
  title text; game_name text; rule text; points integer;
 begin
- if payload is null or octet_length(payload::text)>100000 then raise exception 'Invalid room request.'; end if;
- if action not in ('create','join','read','reveal','complete','skip','leave') or action is null then raise exception 'Unknown action.'; end if;
+ if payload is null or octet_length(payload::text)>600000 then raise exception 'Invalid room request.'; end if;
+ if action not in ('create','join','read','reveal','complete','skip','leave','undo') or action is null then raise exception 'Unknown action.'; end if;
  if action in ('create','join') then
   if player='' then raise exception 'Enter your name.'; end if;
   if coalesce(payload->>'team','') not in ('0','1') then raise exception 'Choose a team.'; end if;
@@ -35,8 +36,9 @@ begin
   if jsonb_typeof(payload->'teams') is distinct from 'array' then raise exception 'Choose two different team names.'; end if;
   if jsonb_array_length(payload->'teams')<>2 or trim(coalesce(payload->'teams'->>0,''))='' or trim(coalesce(payload->'teams'->>1,''))='' or lower(left(trim(payload->'teams'->>0),30))=lower(left(trim(payload->'teams'->>1),30)) then raise exception 'Choose two different team names.'; end if;
   if jsonb_typeof(payload->'tiles') is distinct from 'array' then raise exception 'Exactly 24 challenges are required.'; end if;
-  if jsonb_array_length(payload->'tiles')<>24 then raise exception 'Exactly 24 challenges are required.'; end if;
-  for i in 0..23 loop
+  total:=jsonb_array_length(payload->'tiles');
+  if total not between 24 and 36 then raise exception 'Use 24 regular tiles and up to 12 team tiles.'; end if;
+  for i in 0..total-1 loop
    t := payload->'tiles'->i;
    title := left(trim(coalesce(t->>'title','')),120);
    game_name := left(trim(coalesce(t->>'game','')),60);
@@ -46,6 +48,10 @@ begin
    points := (t->>'points')::integer;
    tiles := tiles || jsonb_build_array(jsonb_build_object('id',i+1,'title',title,'game',game_name,'description',rule,'points',points,'status','hidden','team',null));
   end loop;
+  -- Shuffle each board independently before assigning public numbers.
+  select jsonb_agg(v||jsonb_build_object('id',pos) order by pos) into tiles
+  from (select v,row_number() over(order by (ord>24),random()) pos
+        from jsonb_array_elements(tiles) with ordinality a(v,ord)) shuffled;
   new_token:=replace(gen_random_uuid()::text || gen_random_uuid()::text,'-','');
   token_hash:=encode(sha256(convert_to(new_token,'UTF8')),'hex');
   member:=jsonb_build_object('name',player,'team',team_num,'token',token_hash);
@@ -81,27 +87,62 @@ begin
    end if;
    if member is null then raise exception 'Join this room first.'; end if;
    team_num:=(member->>'team')::integer;
-   if action in ('reveal','complete','skip') then
-    if coalesce(payload->>'id','') !~ '^([1-9]|1[0-9]|2[0-4])$' then raise exception 'Tile not found.'; end if;
+   if action<>'read' then
+    if coalesce(payload->>'id','') !~ '^[1-9][0-9]?$' then raise exception 'Tile not found.'; end if;
     idx:=(payload->>'id')::integer-1;
-    t:=g->'tiles'->idx;
-    if action='reveal' then
-     if exists(select 1 from jsonb_array_elements(g->'tiles') v where v->>'status'='active' and (v->>'team')::integer=team_num) then raise exception 'Finish your current challenge first.'; end if;
-     if t->>'status'<>'hidden' then raise exception 'This tile has already been claimed.'; end if;
-     t:=t||jsonb_build_object('status','active','team',team_num,'startedAt',floor(extract(epoch from clock_timestamp())*1000));
-    else
-     if t->>'status'<>'active' or (t->>'team')::integer is distinct from team_num then raise exception 'Only your team can complete its active challenge.'; end if;
-     t:=t||jsonb_build_object('status',case when action='skip' then 'skipped' else 'done' end,'endedAt',floor(extract(epoch from clock_timestamp())*1000));
+    tiles:=g->'tiles';
+    t:=tiles->idx;
+    if t is null then raise exception 'Tile not found.'; end if;
+    if (payload->>'revision')::bigint is distinct from coalesce((g->>'revision')::bigint,0) then
+     raise exception 'Board changed. Close this window and try again.';
     end if;
-    g:=jsonb_set(g,array['tiles',idx::text],t);
+    stamp:=floor(extract(epoch from clock_timestamp())*1000);
+    select (v->>'id')::integer into duel from jsonb_array_elements(tiles) v
+     where (v->>'id')::integer>24 and v->>'status'='active';
+    if action='undo' then
+     if g->'backup' is null or (g->>'undoId')::integer is distinct from idx+1
+        or (idx<24 and (t->>'team')::integer is distinct from team_num)
+     then raise exception 'This result cannot be undone.'; end if;
+     tiles:=g->'backup';
+     g:=g-'backup'-'undoId';
+    else
+     if duel is not null and duel<>idx+1 then raise exception 'Finish the team match first.'; end if;
+     g:=g-'backup'-'undoId';
+     if action='reveal' then
+      if t->>'status' not in ('hidden','skipped') then raise exception 'Already claimed.'; end if;
+      if idx<24 and exists(select from jsonb_array_elements(tiles) v where v->>'status'='active' and (v->>'team')::integer=team_num)
+      then raise exception 'Finish or skip your current challenge first.'; end if;
+      if t->>'status'='skipped' then
+       t:=jsonb_set(t,'{attempts}',coalesce(t->'attempts','[]')||jsonb_build_array(t-'attempts'-'description'-'title'));
+      end if;
+      t:=(t-'endedAt')||jsonb_build_object('status','active','team',case when idx<24 then team_num end,'startedAt',stamp,'paused',0);
+     else
+      if t->>'status'<>'active' then raise exception 'Tile is not active.'; end if;
+      if idx>=24 then
+       if action<>'complete' or coalesce(payload->>'winner','') not in ('0','1') then raise exception 'Select a winner.'; end if;
+       winner:=(payload->>'winner')::integer;
+       t:=t||jsonb_build_object('team',winner);
+       for i in 0..23 loop
+        if tiles->i->>'status'='active' then
+         tiles:=jsonb_set(tiles,array[i::text,'paused'],to_jsonb(coalesce((tiles->i->>'paused')::bigint,0)+stamp-(t->>'startedAt')::bigint));
+        end if;
+       end loop;
+      elsif (t->>'team')::integer is distinct from team_num then raise exception 'Only your team can finish this tile.';
+      end if;
+      g:=g||jsonb_build_object('backup',g->'tiles','undoId',idx+1);
+      t:=t||jsonb_build_object('status',case when action='skip' then 'skipped' else 'done' end,'endedAt',stamp);
+     end if;
+     tiles:=jsonb_set(tiles,array[idx::text],t);
+    end if;
+    g:=g||jsonb_build_object('tiles',tiles,'revision',coalesce((g->>'revision')::bigint,0)+1);
    end if;
   end if;
   if action<>'read' then update public.wq_rooms set data=g where code=room_code; end if;
  end if;
- select jsonb_agg(case when v->>'status'='hidden' then jsonb_build_object('id',v->'id','game',v->'game','status','hidden','team',null) else v end order by ord)
+ select jsonb_agg(case when v->>'status'='hidden' then jsonb_build_object('id',v->'id','status','hidden','team',null) else v end order by ord)
  into safe_tiles from jsonb_array_elements(g->'tiles') with ordinality as a(v,ord);
  select jsonb_agg((v-'token')||jsonb_build_object('isMe',v->>'token'=token_hash) order by ord) into safe_members from jsonb_array_elements(g->'members') with ordinality as a(v,ord);
- g:=g||jsonb_build_object('tiles',safe_tiles,'members',safe_members,'me',member-'token','canLeave',true);
+ g:=(g-'backup')||jsonb_build_object('tiles',safe_tiles,'members',safe_members,'me',member-'token','canLeave',true);
  return jsonb_build_object('game',g)||case when new_token is not null then jsonb_build_object('token',new_token) else '{}'::jsonb end;
 end;
 $$;
