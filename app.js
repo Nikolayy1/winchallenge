@@ -52,8 +52,11 @@ function exitBoard(){
 $('leave').onclick=()=>modal('Leave challenge?',online
  ? 'You’ll sign out of this room in this browser. Your team keeps its progress. Rejoin with code <b>'+esc(session.code)+'</b>'
  : 'Your board will stay saved on this device. Timers keep running until a tile is completed or skipped.',
- 'Leave challenge',()=>{
-  if(online)localStorage.removeItem('wq-pages-session')
+ 'Leave challenge',async()=>{
+  if(online){
+   if(game?.canLeave)await rpc({action:'leave',code:session.code})
+   localStorage.removeItem('wq-pages-session')
+  }
   else localStorage.setItem('boardPaused','1')
   exitBoard()
  })
@@ -61,6 +64,16 @@ window.addEventListener('storage',event=>{
  if((online&&event.key==='wq-pages-session'&&!event.newValue)||
     (!online&&event.key==='boardPaused'&&event.newValue))exitBoard()
 })
+function roster(g,team){
+ if(!g.members)return ''
+ const players=g.members.filter(m=>m.team===team)
+ if(!players.length)return '<small class="roster">No players yet</small>'
+ const self=players.findIndex(m=>m.isMe)===-1
+  ? players.findIndex(m=>g.me?.team===team&&m.name===g.me.name)
+  : players.findIndex(m=>m.isMe)
+ const names=players.map((m,i)=>esc(m.name)+(i===self?' <em>(you)</em>':''))
+ return '<small class="roster">'+players.length+(players.length===1?' player':' players')+' · '+names.join(', ')+'</small>'
+}
 function render(){
  $('leave').hidden=editing||!(session||game)
  if(editing)return
@@ -73,7 +86,7 @@ function render(){
  app.innerHTML=`<div class="row hero"><div><h1>${esc(g.name)}</h1><p>${esc(message)}</p><small id="state"></small></div>
  <div class="row">${game?online?'<button id="copy">Copy invite · '+g.code+'</button>':'<button id="switch">Switch teams</button>':'<button id="join">Join room</button>'}
  <button class="primary" id="new">+ New challenge</button></div></div>
- <div class="scores">${g.teams.map((t,i)=>`<article class="${i?'b':'a'}"><b>${esc(t)}</b><div><strong>${score[i]}</strong> <small>pts</small></div></article>`).join('')}</div>
+ <div class="scores">${g.teams.map((t,i)=>`<article class="${i?'b':'a'}"><div class="team"><b>${esc(t)}</b>${roster(g,i)}</div><div><strong>${score[i]}</strong> <small>pts</small></div></article>`).join('')}</div>
  <div class="row"><b>Board</b><small>${done} / 24 finished</small></div>
  <div class="grid">${g.tiles.map(t=>`<button class="tile ${t.team===0?'a':t.team===1?'b':''}">${t.game?'<small>'+num(t.id)+'</small><span>'+esc(t.game)+'</span>':num(t.id)}${t.status==='hidden'?'':'<small>'+ esc(g.teams[t.team])+' · '+(t.status==='active'?clock(t):t.status==='skipped'?'Skipped':'+'+t.points)+'</small>'}</button>`).join('')}</div>
  ${game?summary(g):""}`

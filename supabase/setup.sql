@@ -23,7 +23,7 @@ declare
  title text; game_name text; rule text; points integer;
 begin
  if payload is null or octet_length(payload::text)>100000 then raise exception 'Invalid room request.'; end if;
- if action not in ('create','join','read','reveal','complete','skip') or action is null then raise exception 'Unknown action.'; end if;
+ if action not in ('create','join','read','reveal','complete','skip','leave') or action is null then raise exception 'Unknown action.'; end if;
  if action in ('create','join') then
   if player='' then raise exception 'Enter your name.'; end if;
   if coalesce(payload->>'team','') not in ('0','1') then raise exception 'Choose a team.'; end if;
@@ -69,6 +69,16 @@ begin
    g:=jsonb_set(g,'{members}',(g->'members')||jsonb_build_array(member));
   else
    select value into member from jsonb_array_elements(g->'members') where value->>'token'=token_hash limit 1;
+   if action='leave' then
+    if member is not null then
+     update public.wq_rooms set data=jsonb_set(g,'{members}',(
+      select coalesce(jsonb_agg(v order by ord),'[]'::jsonb)
+      from jsonb_array_elements(g->'members') with ordinality as a(v,ord)
+      where v->>'token'<>token_hash
+     )) where code=room_code;
+    end if;
+    return jsonb_build_object('left',true);
+   end if;
    if member is null then raise exception 'Join this room first.'; end if;
    team_num:=(member->>'team')::integer;
    if action in ('reveal','complete','skip') then
@@ -90,8 +100,8 @@ begin
  end if;
  select jsonb_agg(case when v->>'status'='hidden' then jsonb_build_object('id',v->'id','game',v->'game','status','hidden','team',null) else v end order by ord)
  into safe_tiles from jsonb_array_elements(g->'tiles') with ordinality as a(v,ord);
- select jsonb_agg(v-'token' order by ord) into safe_members from jsonb_array_elements(g->'members') with ordinality as a(v,ord);
- g:=g||jsonb_build_object('tiles',safe_tiles,'members',safe_members,'me',member-'token');
+ select jsonb_agg((v-'token')||jsonb_build_object('isMe',v->>'token'=token_hash) order by ord) into safe_members from jsonb_array_elements(g->'members') with ordinality as a(v,ord);
+ g:=g||jsonb_build_object('tiles',safe_tiles,'members',safe_members,'me',member-'token','canLeave',true);
  return jsonb_build_object('game',g)||case when new_token is not null then jsonb_build_object('token',new_token) else '{}'::jsonb end;
 end;
 $$;
