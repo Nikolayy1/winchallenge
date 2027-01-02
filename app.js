@@ -6,7 +6,7 @@ const numbers = Array.from({length:24},(_,i)=>i+1)
 const num = n=>String(n).padStart(2,'0')
 const initial = {name:'Win Challenge',teams:['Team Orange','Team Blue'],tiles:numbers.map(id=>({id,status:'hidden'}))}
 let session = online && JSON.parse(localStorage.getItem('wq-pages-session'))
-let game = !online && JSON.parse(localStorage.getItem('localBoard'))
+let game = !online && !localStorage.getItem('boardPaused') && JSON.parse(localStorage.getItem('localBoard'))
 let side=0, editing=false, pending=false, draft
 function modal(title,content,action,submit){
  box.innerHTML='<form><h2>'+esc(title)+'</h2>'+content+'<output></output>'+(action?'<button class="primary">'+action+'</button>':'')+'<button type="button" class="link">Close</button></form>'
@@ -41,7 +41,28 @@ function lobby(create=false){
  editing=false
  })
 }
+function exitBoard(){
+ session=null
+ game=null
+ side=0
+ history.replaceState(null,'',location.pathname)
+ if(box.open)box.close()
+ render()
+}
+$('leave').onclick=()=>modal('Leave challenge?',online
+ ? 'You’ll sign out of this room in this browser. Your team keeps its progress. Rejoin with code <b>'+esc(session.code)+'</b>'
+ : 'Your board will stay saved on this device. Timers keep running until a tile is completed or skipped.',
+ 'Leave challenge',()=>{
+  if(online)localStorage.removeItem('wq-pages-session')
+  else localStorage.setItem('boardPaused','1')
+  exitBoard()
+ })
+window.addEventListener('storage',event=>{
+ if((online&&event.key==='wq-pages-session'&&!event.newValue)||
+    (!online&&event.key==='boardPaused'&&event.newValue))exitBoard()
+})
 function render(){
+ $('leave').hidden=editing||!(session||game)
  if(editing)return
  const g=game||initial
  const score=g.teams.map((_,i)=>g.tiles.reduce((sum,t)=>sum+(t.team===i&&t.status==='done'?t.points:0),0))
@@ -57,7 +78,14 @@ function render(){
  <div class="grid">${g.tiles.map(t=>`<button class="tile ${t.team===0?'a':t.team===1?'b':''}">${t.game?'<small>'+num(t.id)+'</small><span>'+esc(t.game)+'</span>':num(t.id)}${t.status==='hidden'?'':'<small>'+ esc(g.teams[t.team])+' · '+(t.status==='active'?clock(t):t.status==='skipped'?'Skipped':'+'+t.points)+'</small>'}</button>`).join('')}</div>
  ${game?summary(g):""}`
  $('new').onclick=editor
- if($('join'))$('join').onclick=()=>lobby()
+ if($('join')&&!online&&localStorage.getItem('boardPaused')){
+  $('join').textContent='Resume challenge'
+  $('join').onclick=()=>{
+   game=JSON.parse(localStorage.getItem('localBoard'))
+   localStorage.removeItem('boardPaused')
+   render()
+  }
+ }else if($('join'))$('join').onclick=()=>lobby()
  if($('switch'))$('switch').onclick=()=>{side=1-side;render()}
  if($('copy'))$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+location.pathname+'?code='+g.code);$('copy').textContent='Copied'}catch{modal('Room code',g.code)}}
  if(game)g.teams.forEach((name,i)=>{
@@ -105,6 +133,7 @@ function summary(g){
 }
 function editor(){
  editing=true
+ $('leave').hidden=true
  app.innerHTML=`<form id="creator"><div class="row"><h1>New challenge</h1><button type="button" id="cancel">Cancel</button></div>
  <label>Challenge name<input required maxlength="80" name="name" value="Game night"></label>
  <div class="scores">${initial.teams.map((t,i)=>`<label>Team ${i+1}<input required maxlength="30" name="team${i}" value="${t}"></label>`).join('')}</div>
@@ -126,7 +155,7 @@ function editor(){
  if([f.name,f.team0,f.team1,...numbers.map(n=>f["g"+n])].some(v=>!v.trim())||f.team0.trim().toLowerCase()===f.team1.trim().toLowerCase())return modal('Check the names','Fill in all names and choose different team names.')
  draft={name:f.name,teams:[f.team0,f.team1],tiles:numbers.map(id=>({id,game:f['g'+id],title:f['g'+id],description:f['r'+id].trim(),points:+f['p'+id],status:'hidden'}))}
  if(online)return lobby(true)
- modal('Shared device',game?'Starting replaces the saved board.':'Both teams play on this device. Use Switch teams to change sides.','Start',()=>{game=draft;side=0;editing=false;localStorage.setItem('localBoard',JSON.stringify(game));scrollTo(0,0)})
+ modal('Shared device',localStorage.getItem('localBoard')?'Starting replaces the saved board.':'Both teams play on this device. Use Switch teams to change sides.','Start',()=>{game=draft;side=0;editing=false;localStorage.setItem('localBoard',JSON.stringify(game));localStorage.removeItem('boardPaused');scrollTo(0,0)})
  }
 }
 async function refresh(){

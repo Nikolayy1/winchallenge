@@ -6,6 +6,9 @@ header,.row,b,.scores,article{display:flex;align-items:center;gap:12px}
 header,.row,article{justify-content:space-between}
 header{height:78px;border-bottom:1px solid var(--line)}
 header b{font-size:19px;letter-spacing:-.8px}
+header nav{display:flex;align-items:center;gap:20px}
+#leave{color:#ff9974}
+@media(max-width:480px){header:has(#leave:not([hidden])){height:auto;flex-wrap:wrap;padding-top:16px;gap:4px}}
 i{width:7px;height:21px;background:#ff5726;transform:skew(-22deg);box-shadow:10px 0 #ff5726;margin:0 12px 0 4px}
 button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:9px;padding:12px 16px;background:var(--panel);min-width:0}
 button{cursor:pointer;font-size:14px;font-weight:600}
